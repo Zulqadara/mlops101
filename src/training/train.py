@@ -1,102 +1,86 @@
-"""
-This script will:
-Load one batch (e.g., telco_part1.csv)
-Preprocess it
-Split into train/validation
-Train Logistic Regression
-Evaluate it
-Save the trained model
-"""
-
 import pandas as pd
-from pathlib import Path
 from sklearn.model_selection import train_test_split
-from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import accuracy_score, classification_report
-import joblib
+from sklearn.linear_model import LogisticRegression
+from sklearn.ensemble import RandomForestClassifier
+import warnings
 
-from preprocessing.preprocess import preprocess_data, split_features_target
+from src.preprocessing.preprocess import preprocess_data, split_features_target
+
+warnings.filterwarnings("ignore")
 
 
-def train_model(data_path: str, model_path: str = "models/logistic_model.pkl"):
+def train_model(dataset_path, model_type="logreg", test_size=0.2, random_state=42):
     """
-    Train a churn prediction model using a single dataset batch.
-    """
+    Train a model on the provided dataset.
 
-    # ------- 1. Load data -------
-    print(f"Loading data from {data_path} ...")
-    df = pd.read_csv(data_path)
+    Args:
+        dataset_path (str): path to CSV dataset
+        model_type (str): "logreg" or "rf"
+        test_size (float): fraction of data to use as validation
+        random_state (int): seed for reproducibility
 
-
-
-    # ------- 2. Preprocess data -------
-    print("Preprocessing data ...")
-    df = preprocess_data(df)
-
-
-
-    # ------- 3. Split into X (features) and y (target) -------
-    X, y = split_features_target(df)
-
-
-
-    # ------- 4. Train/Validation split -------
-
-    """
-    Train = 80%
-    Validation = 20%
-    stratify=y keeps churn distribution balanced
-    This prevents the model from cheating by seeing data too similar to validation
+    Returns:
+        model: trained model object
+        metrics: dictionary of validation metrics
     """
 
-    print("Splitting into training and validation sets ...")
+    # 1. Load dataset
+    df = pd.read_csv(dataset_path)
+    print(f"Loaded {len(df)} rows from {dataset_path}")
+
+    # 2. Preprocess
+    df_proc = preprocess_data(df)
+
+    # 3. Split into features and target
+    X, y = split_features_target(df_proc)
+
+    # 4. Train/Validation split
     X_train, X_val, y_train, y_val = train_test_split(
-        X, y, test_size=0.2, random_state=42, stratify=y
+        X, y, test_size=test_size, random_state=random_state, stratify=y
     )
 
+    # 5. Initialize model
+    if model_type == "logreg":
+        model = LogisticRegression(max_iter=500, random_state=random_state)
+        print("Training Logistic Regression...")
+    elif model_type == "rf":
+        model = RandomForestClassifier(n_estimators=150, random_state=random_state)
+        print("Training Random Forest...")
+    else:
+        raise ValueError("model_type must be 'logreg' or 'rf'")
 
-
-    # ------- 5. Define the model -------
-    # Logistic Regression is simple, fast, and great for churn problems
-
-    """
-    Logistic Regression is a classic binary classifier
-    max_iter=1000 ensures it converges
-    Model learns from the training data here
-    """
-
-    print("Training Logistic Regression model ...")
-    model = LogisticRegression(max_iter=1000)
+    # 6. Fit model
     model.fit(X_train, y_train)
 
-
-    # ------- 6. Evaluate the model -------
-
-    """
-    y_pred = model predictions
-    Compare predictions with real labels
-    Show precision, recall, f1-score
-    This tells us if our model is good or bad.
-    """
-
-    print("\nEvaluating model ...")
+    # 7. Evaluate
     y_pred = model.predict(X_val)
-    accuracy = accuracy_score(y_val, y_pred)
+    acc = float(accuracy_score(y_val, y_pred))
+    class_report = classification_report(y_val, y_pred, output_dict=True)
 
-    print(f"Validation Accuracy: {accuracy:.4f}")
-    print(classification_report(y_val, y_pred))
+    metrics = {
+        "validation_accuracy": acc,
+        "classification_report": class_report
+    }
 
+    print(f"Validation Accuracy: {acc:.4f}")
 
-
-    # ------- 7. Save the model -------
-    Path("models").mkdir(exist_ok=True)
-    joblib.dump(model, model_path)
-    print(f"\nModel saved at: {model_path}")
-
-    return model
+    return model, metrics
 
 
-
+# -----------------------------
+# CLI mode
+# -----------------------------
 if __name__ == "__main__":
-    # Train using part1 (the first batch)
-    train_model("data/telco_part1.csv")
+    import sys
+
+    if len(sys.argv) < 2:
+        print("Usage: python train.py <dataset_path.csv> [logreg|rf]")
+        sys.exit(1)
+
+    dataset_path = sys.argv[1]
+    model_type = sys.argv[2] if len(sys.argv) > 2 else "logreg"
+
+    model, metrics = train_model(dataset_path, model_type=model_type)
+    print("✅ Training complete. Metrics:")
+    print(metrics)
